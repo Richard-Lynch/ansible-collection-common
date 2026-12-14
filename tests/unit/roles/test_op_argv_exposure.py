@@ -186,22 +186,47 @@ def _stdin(task, variables):
     return str(_render(_task_vars(task, variables), spec["stdin"]))
 
 
-def _build_roll_fields(tasks, variables):
-    """Run the role's own field-building set_fact over the sample item's fields, as its loop does."""
-    builders = [
+def _environment(task, variables):
+    """The task's rendered environment, as the process it starts would inherit it."""
+    return _render(_task_vars(task, variables), task.get("environment") or {})
+
+
+def _set_fact(facts, variables):
+    """One set_fact: every key is rendered against the values BEFORE the task, then all are set."""
+    rendered = {k: _render(_trust(variables), expr) for k, expr in facts.items()}
+    variables.update(rendered)
+
+
+def _run_roll_facts(tasks, variables):
+    """Run the role's own roll set_fact tasks over the sample item, in file order, as Ansible does
+    (a loop sets the facts once per item, each iteration seeing the previous one's values).
+    """
+    v = dict(variables)
+    roll_facts = [
         t
         for t in tasks
         if "_sm_roll_fields" in (t.get("ansible.builtin.set_fact") or {})
-        and "loop" in t
     ]
-    assert len(builders) == 1, [t.get("name") for t in builders]
-    expr = builders[0]["ansible.builtin.set_fact"]["_sm_roll_fields"]
-    v = dict(variables)
-    v["_sm_roll_fields"] = []
-    for field in json.loads(v["_sm_item_read"]["stdout"])["fields"]:
-        v["item"] = field
-        v["_sm_roll_fields"] = _render(_trust(v), expr)
-    return v["_sm_roll_fields"]
+    assert len(roll_facts) == 2, [t.get("name") for t in roll_facts]
+    for task in roll_facts:
+        facts = task["ansible.builtin.set_fact"]
+        if "loop" in task:
+            for field in json.loads(v["_sm_item_read"]["stdout"])["fields"]:
+                v["item"] = field
+                _set_fact(facts, v)
+            v.pop("item", None)
+        else:
+            _set_fact(facts, v)
+    return v
+
+
+def _gate_holds(tasks, variables):
+    """The roll HARD GATE's own conditions, evaluated against the built facts."""
+    gate = _named(tasks, "Roll — HARD GATE")
+    return all(
+        _render(_trust(variables), "{{ %s }}" % cond)
+        for cond in gate["ansible.builtin.assert"]["that"]
+    )
 
 
 def _named(tasks, prefix):
@@ -228,7 +253,7 @@ def test_no_secret_value_in_any_process_arguments(tasks):
     if any(
         "_sm_roll_fields" in (t.get("ansible.builtin.set_fact") or {}) for t in tasks
     ):
-        variables["_sm_roll_fields"] = _build_roll_fields(tasks, variables)
+        variables = _run_roll_facts(tasks, variables)
     for task in tasks:
         if not _module(task):
             continue
@@ -236,6 +261,24 @@ def test_no_secret_value_in_any_process_arguments(tasks):
         for sentinel in (NEW, OLD, OTHER):
             assert sentinel not in args, "%r puts a secret value in argv" % task.get(
                 "name"
+            )
+
+
+def test_no_secret_value_in_any_op_task_environment(tasks):
+    # A child inherits its environment, and /proc/<pid>/environ (or `ps eww`) shows it to the same
+    # user; a value there is exposed even when argv is clean.
+    variables = _base_vars()
+    if any(
+        "_sm_roll_fields" in (t.get("ansible.builtin.set_fact") or {}) for t in tasks
+    ):
+        variables = _run_roll_facts(tasks, variables)
+    for task in tasks:
+        if not _module(task):
+            continue
+        env = json.dumps(_environment(task, variables), default=str)
+        for sentinel in (NEW, OLD, OTHER):
+            assert sentinel not in env, "%r puts a secret value in the environment" % (
+                task.get("name")
             )
 
 
@@ -297,8 +340,8 @@ def test_create_argv_reads_the_template_from_stdin(tasks):
 
 
 def test_roll_edits_from_the_whole_item_on_stdin(tasks):
-    variables = _base_vars()
-    variables["_sm_roll_fields"] = _build_roll_fields(tasks, variables)
+    variables = _run_roll_facts(tasks, _base_vars())
+    assert _gate_holds(tasks, variables)
     task = _named(tasks, "Roll — replace the value + stamp last_rotation")
     assert task[_module(task)].get("stdin_add_newline") is False
     doc = json.loads(_stdin(task, variables))
@@ -323,7 +366,7 @@ def test_roll_adds_last_rotation_when_the_item_has_none(tasks):
         secrets_manager_field="credential",
         _sm_item_read={"rc": 0, "stdout": json.dumps(item)},
     )
-    variables["_sm_roll_fields"] = _build_roll_fields(tasks, variables)
+    variables = _run_roll_facts(tasks, variables)
     task = _named(tasks, "Roll — replace the value + stamp last_rotation")
     doc = json.loads(_stdin(task, variables))
     by_label = {f["label"]: f for f in doc["fields"]}
@@ -333,6 +376,100 @@ def test_roll_adds_last_rotation_when_the_item_has_none(tasks):
         "type": "STRING",
         "value": "2026-01-02",
     }
+
+
+def _roll_doc(tasks, item, **over):
+    variables = _run_roll_facts(
+        tasks, _base_vars(_sm_item_read={"rc": 0, "stdout": json.dumps(item)}, **over)
+    )
+    task = _named(tasks, "Roll — replace the value + stamp last_rotation")
+    return variables, json.loads(_stdin(task, variables))
+
+
+def test_roll_finds_a_built_in_field_whose_label_was_renamed(tasks):
+    # The built-in password field keeps its id when its label is changed in the app.
+    item = _sample_item()
+    item["fields"][0]["label"] = "Database password"
+    variables, doc = _roll_doc(tasks, item)
+    assert _gate_holds(tasks, variables)
+    by_id = {f["id"]: f for f in doc["fields"]}
+    assert by_id["password"]["value"] == NEW
+    assert by_id["password"]["label"] == "Database password"
+    assert OLD not in json.dumps(doc)
+
+
+def test_roll_falls_back_to_the_label_when_no_field_has_the_id(tasks):
+    item = _sample_item()
+    item["fields"][0]["id"] = "abc123generated"
+    variables, doc = _roll_doc(tasks, item)
+    assert _gate_holds(tasks, variables)
+    assert doc["fields"][0]["value"] == NEW
+
+
+def test_roll_gate_refuses_an_item_with_no_rotated_field(tasks):
+    item = _sample_item()
+    item["fields"][0].update({"id": "abc123generated", "label": "something else"})
+    variables, doc = _roll_doc(tasks, item)
+    assert not _gate_holds(tasks, variables)
+    assert NEW not in json.dumps(doc)
+
+
+def test_roll_stamps_only_its_own_last_rotation_not_one_in_a_section(tasks):
+    item = _sample_item()
+    item["fields"].insert(
+        1,
+        {
+            "id": "s1",
+            "type": "STRING",
+            "label": "last_rotation",
+            "section": {"id": "upstream", "label": "Upstream"},
+            "value": "1999-09-09",
+        },
+    )
+    doc = _roll_doc(tasks, item)[1]
+    stamps = [
+        (f.get("section", {}).get("id"), f["value"])
+        for f in doc["fields"]
+        if f["label"] == "last_rotation"
+    ]
+    assert stamps == [("upstream", "1999-09-09"), (None, "2026-01-02")]
+
+
+def test_roll_adds_its_own_last_rotation_when_only_a_sectioned_one_exists(tasks):
+    item = _sample_item()
+    for f in item["fields"]:
+        if f["label"] == "last_rotation":
+            f["section"] = {"id": "upstream", "label": "Upstream"}
+            f["value"] = "1999-09-09"
+    doc = _roll_doc(tasks, item)[1]
+    stamps = [
+        (f.get("section", {}).get("id"), f["value"])
+        for f in doc["fields"]
+        if f["label"] == "last_rotation"
+    ]
+    assert stamps == [("upstream", "1999-09-09"), (None, "2026-01-02")]
+
+
+def test_roll_stamps_only_the_first_of_two_unsectioned_last_rotation_fields(tasks):
+    item = _sample_item()
+    item["fields"].append(
+        {"id": "x9", "type": "STRING", "label": "last_rotation", "value": "1999-09-09"}
+    )
+    doc = _roll_doc(tasks, item)[1]
+    values = [f["value"] for f in doc["fields"] if f["label"] == "last_rotation"]
+    assert values == ["2026-01-02", "1999-09-09"]
+
+
+def test_the_environment_check_catches_a_value_passed_in_env():
+    # Near-miss for the harness: a command task (no shell) that hands op the value in its
+    # environment has a clean argv and must still be caught.
+    task = {
+        "name": "env form",
+        "ansible.builtin.command": {"argv": ["op", "item", "create", "-"]},
+        "environment": {"OP_VALUE": "{{ _sm_new_value }}"},
+    }
+    assert NEW not in _process_args(task, _base_vars())
+    assert NEW in json.dumps(_environment(task, _base_vars()), default=str)
 
 
 def test_the_shell_expansion_model_catches_an_environment_passed_value():

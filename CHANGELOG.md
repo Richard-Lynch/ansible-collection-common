@@ -21,10 +21,13 @@ uses [Semantic Versioning](https://semver.org/).
   each with the item as a JSON template on stdin through the `command` module; argv carries only the
   vault, the title and flags. Items keep the same category and fields, so `get`, `list` and the
   `onepassword_cached` lookup read them unchanged. `roll` reads the whole item (`--reveal`) and
-  writes it back with the value and `last_rotation` changed, and refuses an item that does not have
-  exactly one field with the rotated label. A unit test renders every `op` task with sentinel
-  values and fails if one reaches argv (it fails on the previous role); the molecule scenario
-  proves the same against a recording stub `op`.
+  writes it back with two values changed: the value field, matched by id (so a built-in field whose
+  label was renamed is still found) and by label when no field has that id, and the role's own
+  `last_rotation` (the first one in no section; one inside a section is left alone, and one is
+  added when the item has none). It refuses an item that does not have exactly one value field.
+  A unit test renders every `op` task with sentinel values and fails if one reaches argv or the
+  task's environment (it fails on the previous role); the molecule scenario proves the same
+  against a recording stub `op`.
 
 ## [1.1.1] — 2026-11-07
 

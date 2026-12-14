@@ -326,37 +326,59 @@
   changed_when: false
   no_log: true
 
-- name: "Roll — start the edit template's fields empty (a second include must not inherit them)"
+- name: "Roll — start the edit template empty, and choose how the value field is matched"
+  # Both facts are reset here so a second include in one play never inherits the first one's.
+  # The value field is matched by ID when exactly one field has the id secrets_manager_field: a
+  # category's built-in field (`password`, `credential`) keeps its id when someone renames its
+  # label in the app. Otherwise it is matched by LABEL, as the lookup above reads it.
   ansible.builtin.set_fact:
     _sm_roll_fields: []
+    _sm_roll_lr_done: false
+    _sm_roll_key: >-
+      {{ 'id'
+         if ((_sm_item_read.stdout | from_json).fields | default([])
+             | map(attribute='id', default='') | select('equalto', secrets_manager_field)
+             | list | length) == 1
+         else 'label' }}
   when:
     - secrets_manager_action == 'roll'
     - _sm_exists
+  no_log: true
 
 - name: "Roll — build the fields: the new value, today's last_rotation, every other field unchanged"
-  # A loop keeps the item's field order. A field is matched by LABEL, as the lookup above reads it.
+  # A loop keeps the item's field order. last_rotation is the role's OWN field: the first one so
+  # labelled that sits in no section (where create puts it). A field of the same label inside a
+  # section belongs to someone else and is left as it is. Both keys are evaluated against the
+  # values before this iteration, so _sm_roll_lr_done marks the stamp once it has been made.
   ansible.builtin.set_fact:
     _sm_roll_fields: >-
       {{ _sm_roll_fields + [
            item | combine({'value': _sm_new_value})
-           if (item.label | default('')) == secrets_manager_field
+           if (item[_sm_roll_key] | default('')) == secrets_manager_field
            else (item | combine({'value': _sm_today})
-                 if (item.label | default('')) == 'last_rotation' else item)
+                 if (not (_sm_roll_lr_done | bool) and (item.label | default('')) == 'last_rotation'
+                     and ((item.section | default({})).id | default('')) == '')
+                 else item)
          ] }}
+    _sm_roll_lr_done: >-
+      {{ (_sm_roll_lr_done | bool)
+         or ((item[_sm_roll_key] | default('')) != secrets_manager_field
+             and (item.label | default('')) == 'last_rotation'
+             and ((item.section | default({})).id | default('')) == '') }}
   loop: "{{ (_sm_item_read.stdout | from_json).fields | default([]) }}"
   when:
     - secrets_manager_action == 'roll'
     - _sm_exists
   no_log: true
 
-- name: "Roll — HARD GATE: exactly one field carries the label being rotated"
-  # Without this, an item whose value field is labelled differently would be written back with no
-  # field changed, and the role would report a rotation that did not happen.
+- name: "Roll — HARD GATE: exactly one field is the one being rotated"
+  # Without this, an item with no matching field would be written back with nothing changed, and
+  # the role would report a rotation that did not happen; one with two would have both replaced.
   ansible.builtin.assert:
     that:
-      - (_sm_roll_fields | map(attribute='label', default='') | select('equalto', secrets_manager_field) | list | length) == 1
+      - (_sm_roll_fields | map(attribute=_sm_roll_key, default='') | select('equalto', secrets_manager_field) | list | length) == 1
     fail_msg: >-
-      roll: '{{ secrets_manager_title }}' does not have exactly one field labelled
+      roll: '{{ secrets_manager_title }}' does not have exactly one field with id or label
       '{{ secrets_manager_field }}'; nothing was changed.
     quiet: true
   when:
@@ -366,7 +388,7 @@
 
 - name: "Roll — replace the value + stamp last_rotation"
   # The edited item is a JSON template on op's stdin (see the header): argv carries the title, the
-  # vault and flags, never the value. last_rotation is added when the item has none.
+  # vault and flags, never the value. last_rotation is added when the item has none of its own.
   ansible.builtin.command:
     argv:
       - op
@@ -380,7 +402,7 @@
     stdin: >-
       {{ (_sm_item_read.stdout | from_json)
          | combine({'fields': _sm_roll_fields
-                    + ([] if 'last_rotation' in (_sm_roll_fields | map(attribute='label', default='') | list)
+                    + ([] if _sm_roll_lr_done | bool
                        else [{'label': 'last_rotation', 'type': 'STRING', 'value': _sm_today}])})
          | to_json }}
     stdin_add_newline: false
