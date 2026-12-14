@@ -174,3 +174,4 @@ tests/unit/plugins/module_utils/test_security_review.py
 tests/unit/plugins/module_utils/test_transport.py
 tests/unit/plugins/plugin_utils/test_reachable_host.py
 tests/unit/requirements.txt
+tests/unit/roles/test_op_argv_exposure.py

@@ -12,8 +12,9 @@
 # value out of the log.
 #
 # `no_log` is on every task that touches a plaintext VALUE: the item lookup and its parse, the
-# `get` return, the backup snapshot/read-back/assert, the new-value resolution, the create and roll
-# commands (which pass the value in the environment), and the result-var returns. It is
+# `get` return, the backup snapshot/read-back/assert, the new-value resolution, the full-item read
+# and edit template for roll, the create and roll commands (which pass the value on op's stdin),
+# and the result-var returns. It is
 # deliberately NOT on validate-inputs, the vault-scope assert, the exists checks, the item listing,
 # the error-reporting tasks or the remove/report path: those carry titles, names, return codes and
 # booleans, never a value, and hiding them costs diagnostic value for nothing. The line is "does
@@ -21,6 +22,19 @@
 #
 # A failing `op` task still reports usefully: stderr carries the error, not the value, which is
 # why the "fail loudly on error" task shows stderr.
+#
+# WHY A VALUE ONLY EVER REACHES `op` ON STDIN
+#
+# A command's ARGUMENTS are visible to every process on the controller that can list processes
+# (`ps -o args`, process accounting, monitoring agents) for as long as the command runs, and
+# `no_log` does not cover them. Passing the value through the environment into a `shell` command
+# does not help: the shell expands `${VAR}` into op's argv. So every op call that carries a value
+# is `ansible.builtin.command` (no shell) with the item as a JSON template on stdin:
+# `op item create --vault V --format json -` and `op item edit <title> --vault V --format json`.
+# Their argv carries only the vault, the title and flags. The unit test
+# tests/unit/roles/test_op_argv_exposure.py renders every op task with a sentinel value and
+# fails if the sentinel reaches argv or a command string, or is missing from the create and edit
+# tasks' stdin.
 # ===============================================================================================
 
 - name: Validate inputs
@@ -215,27 +229,40 @@
     - _sm_exists
 
 - name: "Generate — create the item"
-  # shell + </dev/null so op doesn't treat piped stdin as a template; secret + notes via env (not argv)
-  # so they never hit the process list. Field assignment: "<field>[password]=$VALUE".
-  # Rotation metadata (purpose/last_rotation/rotation_schedule_days) are plain STRING fields; op tracks
-  # created_at/updated_at itself so we don't stamp a 'created' field.
-  ansible.builtin.shell: >-
-    op item create
-    --category={{ secrets_manager_category | quote }}
-    --title={{ secrets_manager_title | quote }}
-    --vault={{ secrets_manager_vault | quote }}
-    {{ ('--tags=' + (secrets_manager_tags | quote)) if secrets_manager_tags | length > 0 else '' }}
-    {{ (secrets_manager_field ~ '[' ~ ('concealed' if secrets_manager_field == 'credential' else 'password') ~ ']') | quote }}"=${_SM_VAL}"
-    "notes[text]=${_SM_NOTES}"
-    "purpose[text]=${_SM_PURPOSE}"
-    "last_rotation[text]={{ _sm_today }}"
-    "rotation_schedule_days[text]=${_SM_ROTDAYS}"
-    </dev/null
-  environment:
-    _SM_VAL: "{{ _sm_new_value }}"
-    _SM_NOTES: "{{ secrets_manager_notes if secrets_manager_notes | length > 0 else secrets_manager_purpose }}"
-    _SM_PURPOSE: "{{ secrets_manager_purpose }}"
-    _SM_ROTDAYS: "{{ secrets_manager_rotation_days }}"
+  # The item is a JSON template on op's stdin (see the header): argv carries the vault and the
+  # stdin marker `-`, never the value. The fields are the ones this role has always written: the
+  # value field (`password` on a Password item, `credential` on an API Credential) and the STRING
+  # fields notes, purpose, last_rotation and rotation_schedule_days. op tracks
+  # created_at/updated_at itself, so there is no 'created' field.
+  ansible.builtin.command:
+    argv: [op, item, create, --vault, "{{ secrets_manager_vault }}", --format, json, "-"]
+    stdin: "{{ _sm_create_template | to_json }}"
+    stdin_add_newline: false
+  vars:
+    # The category's own value field keeps its built-in id (and, for `password`, its purpose), so
+    # the item is the same shape the field-assignment form used to produce.
+    _sm_value_field: >-
+      {{ ({'id': secrets_manager_field} if secrets_manager_field in ['password', 'credential'] else {})
+         | combine({'purpose': 'PASSWORD'} if secrets_manager_field == 'password' else {})
+         | combine({'label': secrets_manager_field, 'type': 'CONCEALED', 'value': _sm_new_value}) }}
+    _sm_create_template:
+      title: "{{ secrets_manager_title }}"
+      category: "{{ 'API_CREDENTIAL' if secrets_manager_category == 'API Credential' else 'PASSWORD' }}"
+      tags: "{{ secrets_manager_tags | split(',') | map('trim') | select | list }}"
+      fields:
+        - "{{ _sm_value_field }}"
+        - label: notes
+          type: STRING
+          value: "{{ secrets_manager_notes if secrets_manager_notes | length > 0 else secrets_manager_purpose }}"
+        - label: purpose
+          type: STRING
+          value: "{{ secrets_manager_purpose }}"
+        - label: last_rotation
+          type: STRING
+          value: "{{ _sm_today }}"
+        - label: rotation_schedule_days
+          type: STRING
+          value: "{{ secrets_manager_rotation_days | string }}"
   delegate_to: localhost
   become: false
   when:
@@ -244,6 +271,7 @@
   register: _sm_created
   changed_when: _sm_created.rc == 0
   failed_when: false
+  # The task's arguments (stdin) and op's JSON output both hold the value.
   no_log: true
 
 - name: "Generate — fail loudly on error (stderr has no secret)"
@@ -272,17 +300,90 @@
     - secrets_manager_action == 'roll'
     - not _sm_exists
 
+- name: "Roll — read the whole item (the edit template replaces the item, so it starts from it)"
+  # `op item edit` with a template on stdin REPLACES the item with the template, so the template is
+  # the item as it is now with two values changed. --reveal: without it a concealed field reads
+  # back as a placeholder, and writing that back would overwrite every other concealed field.
+  # op's templates do not carry passkeys, so a passkey on the item would not survive a roll; the
+  # items this role manages are Password and API Credential items, which have none.
+  ansible.builtin.command:
+    argv:
+      - op
+      - item
+      - get
+      - "{{ secrets_manager_title }}"
+      - --vault
+      - "{{ secrets_manager_vault }}"
+      - --format
+      - json
+      - --reveal
+  delegate_to: localhost
+  become: false
+  when:
+    - secrets_manager_action == 'roll'
+    - _sm_exists
+  register: _sm_item_read
+  changed_when: false
+  no_log: true
+
+- name: "Roll — start the edit template's fields empty (a second include must not inherit them)"
+  ansible.builtin.set_fact:
+    _sm_roll_fields: []
+  when:
+    - secrets_manager_action == 'roll'
+    - _sm_exists
+
+- name: "Roll — build the fields: the new value, today's last_rotation, every other field unchanged"
+  # A loop keeps the item's field order. A field is matched by LABEL, as the lookup above reads it.
+  ansible.builtin.set_fact:
+    _sm_roll_fields: >-
+      {{ _sm_roll_fields + [
+           item | combine({'value': _sm_new_value})
+           if (item.label | default('')) == secrets_manager_field
+           else (item | combine({'value': _sm_today})
+                 if (item.label | default('')) == 'last_rotation' else item)
+         ] }}
+  loop: "{{ (_sm_item_read.stdout | from_json).fields | default([]) }}"
+  when:
+    - secrets_manager_action == 'roll'
+    - _sm_exists
+  no_log: true
+
+- name: "Roll — HARD GATE: exactly one field carries the label being rotated"
+  # Without this, an item whose value field is labelled differently would be written back with no
+  # field changed, and the role would report a rotation that did not happen.
+  ansible.builtin.assert:
+    that:
+      - (_sm_roll_fields | map(attribute='label', default='') | select('equalto', secrets_manager_field) | list | length) == 1
+    fail_msg: >-
+      roll: '{{ secrets_manager_title }}' does not have exactly one field labelled
+      '{{ secrets_manager_field }}'; nothing was changed.
+    quiet: true
+  when:
+    - secrets_manager_action == 'roll'
+    - _sm_exists
+  no_log: true
+
 - name: "Roll — replace the value + stamp last_rotation"
-  # shell + </dev/null so op doesn't try to parse stdin as a JSON template ("invalid JSON provided");
-  # the new value is passed via env (not argv) so it never hits the process list.
-  ansible.builtin.shell: >-
-    op item edit {{ secrets_manager_title | quote }}
-    --vault={{ secrets_manager_vault | quote }}
-    {{ secrets_manager_field | quote }}"=${_SM_VAL}"
-    "last_rotation[text]={{ _sm_today }}"
-    </dev/null
-  environment:
-    _SM_VAL: "{{ _sm_new_value }}"
+  # The edited item is a JSON template on op's stdin (see the header): argv carries the title, the
+  # vault and flags, never the value. last_rotation is added when the item has none.
+  ansible.builtin.command:
+    argv:
+      - op
+      - item
+      - edit
+      - "{{ secrets_manager_title }}"
+      - --vault
+      - "{{ secrets_manager_vault }}"
+      - --format
+      - json
+    stdin: >-
+      {{ (_sm_item_read.stdout | from_json)
+         | combine({'fields': _sm_roll_fields
+                    + ([] if 'last_rotation' in (_sm_roll_fields | map(attribute='label', default='') | list)
+                       else [{'label': 'last_rotation', 'type': 'STRING', 'value': _sm_today}])})
+         | to_json }}
+    stdin_add_newline: false
   delegate_to: localhost
   become: false
   when:
@@ -290,6 +391,7 @@
     - _sm_exists
   register: _sm_rolled
   changed_when: _sm_rolled.rc == 0
+  # The task's arguments (stdin) and op's JSON output both hold the value.
   no_log: true
 
 - name: "Roll — return the new value + backup location"
