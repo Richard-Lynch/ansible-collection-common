@@ -36,8 +36,15 @@ secrets_manager_allowed_vaults: ["Example-Vault"] # what the service account may
 - **Vault-scoped.** The role refuses any vault not in
   `secrets_manager_allowed_vaults`. A caller that overrides
   `secrets_manager_vault` to a personal vault is stopped before any `op` call.
-- Secrets are passed to `op` via **environment**, never argv, and every
-  secret-bearing task is `no_log`.
+- **A value reaches `op` only on stdin, never in its arguments.** A command's
+  arguments are visible to every process on the controller that can list
+  processes, and `no_log` does not cover them. `generate`/`ensure` run
+  `op item create --vault V --format json -` and `roll` runs
+  `op item edit <title> --vault V --format json`, each with the item as a JSON
+  template on stdin through the `command` module (no shell). `roll` reads the
+  whole item first (`--reveal`) and writes it back with the value field and
+  `last_rotation` changed, so every other field, concealed ones included, is
+  kept. Every secret-bearing task is `no_log`.
 - **`--check` runs the reads.** The item lookup and the vault listing are
   `check_mode: false`, so `get`, `list` and `ensure` of an existing item return
   real values under `--check`. An action that would write (create an absent
@@ -113,5 +120,10 @@ The full interface is in `meta/argument_specs.py` (generated into
 
 `molecule test` runs offline — it asserts the vault-scope + action-validation
 guards (no live 1P), runs `get`/`ensure`/`list` in check mode against a stub
-`op`, and runs `roll` under a real `--check` to prove it stops before writing. Live get/generate/roll/remove are exercised against a real
+`op`, and runs `roll` under a real `--check` to prove it stops before writing.
+It then runs `generate` and `roll` against a stub `op` that records every
+call's arguments and stdin, and asserts no value reached an argument and each
+new value reached op's stdin. `tests/unit/roles/test_op_argv_exposure.py` (run
+by `ansible-test units` in CI) renders every `op` task with sentinel values and
+checks the same property, plus the created and edited item shapes. Live get/generate/roll/remove are exercised against a real
 vault during use.

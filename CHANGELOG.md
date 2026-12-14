@@ -9,6 +9,26 @@ All notable changes to this collection are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the collection
 uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- **`secrets_manager` passes a secret value to `op` on stdin, never in its arguments.** `generate`,
+  `ensure` and `roll` ran `op item create`/`op item edit` through a shell with the value in an
+  environment variable, and the shell expanded it into op's argv, where any process on the
+  controller that lists processes could read it while op ran. Create is now
+  `op item create --vault V --format json -` and roll is `op item edit <title> --vault V --format json`,
+  each with the item as a JSON template on stdin through the `command` module; argv carries only the
+  vault, the title and flags. Items keep the same category and fields, so `get`, `list` and the
+  `onepassword_cached` lookup read them unchanged. `roll` reads the whole item (`--reveal`) and
+  writes it back with two values changed: the value field, matched by id (so a built-in field whose
+  label was renamed is still found) and by label when no field has that id, and the role's own
+  `last_rotation` (the first one in no section; one inside a section is left alone, and one is
+  added when the item has none). It refuses an item that does not have exactly one value field.
+  A unit test renders every `op` task with sentinel values and fails if one reaches argv or the
+  task's environment (it fails on the previous role); the molecule scenario proves the same
+  against a recording stub `op`.
+
 ## [1.1.1] — 2026-11-07
 
 ### Fixed
@@ -104,4 +124,3 @@ The first release published to Galaxy; 1.0.0 exists only as the git tag `v1.0.0`
   `utils_verify_connection`, `application_docker`, `config_networkd`,
   `packages_apt`, `packages_pip`, `setup_pip` and `host_baseline`, each with an
   argument spec, a README and a molecule scenario.
-
