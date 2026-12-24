@@ -9,6 +9,14 @@ All notable changes to this collection are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the collection
 uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **A refused URL's message says "unparsable URL refused".** `InvalidUrlError` from
+  `module_utils/transport.py` spelt the first word with an extra "e"; only the spelling of the
+  message changes.
+
 ## [1.1.2] — 2026-12-24
 
 ### Security
