@@ -45,6 +45,13 @@ secrets_manager_allowed_vaults: ["Example-Vault"] # what the service account may
   whole item first (`--reveal`) and writes it back with the value field and
   `last_rotation` changed, so every other field, concealed ones included, is
   kept. Every secret-bearing task is `no_log`.
+- **Absent means 1Password said so.** An item counts as absent only when the
+  lookup fails with 1Password's own not-found answer ("isn't an item in the …
+  vault"). Any other failed read (a rate limit, a network or auth error, an
+  ambiguous title, a missing field) fails the run with its error class and
+  changes nothing, in a real run and under `--check`. Without this, `ensure`
+  would read a transient failure as "absent" and create a second item with a
+  new value for a credential that is in use.
 - **`--check` runs the reads.** The item lookup and the vault listing are
   `check_mode: false`, so `get`, `list` and `ensure` of an existing item return
   real values under `--check`. An action that would write (create an absent
@@ -123,7 +130,12 @@ guards (no live 1P), runs `get`/`ensure`/`list` in check mode against a stub
 `op`, and runs `roll` under a real `--check` to prove it stops before writing.
 It then runs `generate` and `roll` against a stub `op` that records every
 call's arguments and stdin, and asserts no value reached an argument and each
-new value reached op's stdin. `tests/unit/roles/test_op_argv_exposure.py` (run
+new value reached op's stdin. Finally it runs `ensure` and `get` against a stub
+that is rate-limited (each must fail naming the class and create nothing, also
+under `--check`), then `ensure` against op's real not-found answer (creates
+exactly once) and against the item now present (no write).
+`tests/unit/roles/test_read_classification.py` renders the role's read
+classification against op's own messages for each failure class. `tests/unit/roles/test_op_argv_exposure.py` (run
 by `ansible-test units` in CI) renders every `op` task with sentinel values and
 checks the same property, plus the created and edited item shapes. Live get/generate/roll/remove are exercised against a real
 vault during use.

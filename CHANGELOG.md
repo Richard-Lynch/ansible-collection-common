@@ -29,6 +29,21 @@ uses [Semantic Versioning](https://semver.org/).
   task's environment (it fails on the previous role); the molecule scenario proves the same
   against a recording stub `op`.
 
+### Fixed
+
+- **`secrets_manager` treats an item as absent only when 1Password says it is absent.** The role
+  decided whether an item existed from the lookup's exit code alone, so any failed read (a rate
+  limit, a network error, an auth failure) counted as "absent", and `ensure` went on to generate a
+  value and create a second item for a credential that is in use; `roll`, `remove` and `get` failed
+  with a misleading "not found". The lookup now has three outcomes: present; absent, recognised
+  from op's own not-found sentence on stderr; or a failed read, which fails the run naming the
+  error class (`rate_limited`, `auth`, `network`, `vault_not_found`, `ambiguous_title`,
+  `field_missing` or `unknown`) and op's first stderr line, never stdout, before any write and
+  under `--check` too. An existing item whose value field is missing is now such a failure rather
+  than a reason to create a duplicate. A unit test classifies op's own messages for each case, and
+  the molecule scenario proves a rate-limited read creates nothing (it created an item on the
+  previous role), a real not-found creates once, and a present item is left alone.
+
 ## [1.1.1] — 2026-11-07
 
 ### Fixed
