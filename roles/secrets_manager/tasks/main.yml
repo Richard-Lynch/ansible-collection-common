@@ -141,12 +141,14 @@
 
 - name: "Lookup — a failed read is not an absent item: stop, and create nothing"
   # Runs under --check too (a `fail` is not skipped by check mode), so a check run predicts it.
-  # Shows the error class, op's exit code and the first line of its stderr, never stdout.
+  # Shows the error class, op's exit code and the first line of its stderr (or, when op could not
+  # run at all, the module's own message), never stdout.
   ansible.builtin.fail:
     msg: >-
       secrets_manager could not read '{{ secrets_manager_title }}' in {{ secrets_manager_vault }}
       (error class: {{ _sm_read_error_class }}, op rc={{ _current.rc }}); nothing was created or
-      changed. op: {{ ((_current.stderr | default('')).splitlines() | first | default('(no stderr)'))[:300] }}
+      changed. op: {{ ((_current.stderr | default('')).splitlines() | first
+                  | default(_current.msg | default('(no stderr)', true), true))[:300] }}
   when:
     - secrets_manager_action != 'list'
     - _sm_read == 'failed'

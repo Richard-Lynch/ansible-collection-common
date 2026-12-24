@@ -138,3 +138,10 @@ def test_failed_read_stops_before_any_write():
     assert fail_at < names.index("Generate — create the item")
     when = _tasks()[FAIL]["when"]
     assert "_sm_read == 'failed'" in when
+
+
+def test_classification_and_failure_never_read_stdout():
+    """A successful read's stdout IS the value; only stderr may decide or be shown."""
+    tasks = _tasks()
+    for name in (CLASSIFY, FAIL):
+        assert "stdout" not in yaml.safe_dump(tasks[name])
