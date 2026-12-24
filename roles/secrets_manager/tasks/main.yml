@@ -110,10 +110,53 @@
   when: secrets_manager_action != 'list'
   no_log: true
 
+# A read has THREE outcomes, not two: the item is present, 1Password positively said it is absent,
+# or the read failed (rate limit, network, auth, an ambiguous title, a missing field). Only the
+# second may mean "absent": `ensure` and `generate` create an item when it is absent, so a failed
+# read counted as absent mints a second item with a new value for a credential that is live.
+#
+# "Absent" is recognised from op's own not-found sentence on stderr, which names the item and
+# then says how to specify it ("... isn't an item in the "V" vault. Specify the item with its UUID,
+# name, or domain."). Every other non-zero exit is a failed read. The error class is derived from
+# stderr only; stdout is never read here, because a successful read's stdout is the value.
+- name: Classify the lookup (present, absent, or a failed read)
+  ansible.builtin.set_fact:
+    _sm_read: >-
+      {{ 'present' if _current.rc == 0
+         else ('absent' if _sm_stderr is search(_sm_not_found_re) else 'failed') }}
+    _sm_read_error_class: >-
+      {{ 'none' if _current.rc == 0
+         else ('not_found' if _sm_stderr is search(_sm_not_found_re)
+         else ('rate_limited' if _sm_stderr is search('(?i)too many requests|rate.limited')
+         else ('vault_not_found' if _sm_stderr is search("isn't a vault")
+         else ('ambiguous_title' if _sm_stderr is search('More than one item')
+         else ('field_missing' if _sm_stderr is search("isn't a field in")
+         else ('auth' if _sm_stderr is search('(?i)sign.?in|unauthori[sz]ed|authenticat|forbidden|service account')
+         else ('network' if _sm_stderr is search('(?i)dial tcp|no such host|timed? ?out|connection (refused|reset)')
+         else 'unknown'))))))) }}
+  vars:
+    _sm_stderr: "{{ _current.stderr | default('') }}"
+    _sm_not_found_re: "isn't an item( in .+)?[.] Specify the item with its UUID, name, or domain"
+  when: secrets_manager_action != 'list'
+
+- name: "Lookup — a failed read is not an absent item: stop, and create nothing"
+  # Runs under --check too (a `fail` is not skipped by check mode), so a check run predicts it.
+  # Shows the error class, op's exit code and the first line of its stderr (or, when op could not
+  # run at all, the module's own message), never stdout.
+  ansible.builtin.fail:
+    msg: >-
+      secrets_manager could not read '{{ secrets_manager_title }}' in {{ secrets_manager_vault }}
+      (error class: {{ _sm_read_error_class }}, op rc={{ _current.rc }}); nothing was created or
+      changed. op: {{ ((_current.stderr | default('')).splitlines() | first
+                  | default(_current.msg | default('(no stderr)', true), true))[:300] }}
+  when:
+    - secrets_manager_action != 'list'
+    - _sm_read == 'failed'
+
 - name: Record whether the item exists
   ansible.builtin.set_fact:
-    _sm_exists: "{{ _current.rc == 0 }}"
-    _sm_current_value: "{{ (_current.stdout | from_json).value | default('') if _current.rc == 0 else '' }}"
+    _sm_exists: "{{ _sm_read == 'present' }}"
+    _sm_current_value: "{{ (_current.stdout | from_json).value | default('') if _sm_read == 'present' else '' }}"
   when: secrets_manager_action != 'list'
   no_log: true
 

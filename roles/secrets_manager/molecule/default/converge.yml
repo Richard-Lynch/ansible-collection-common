@@ -240,7 +240,8 @@
           printf '%s\n' "$*" >> "$d/argv.log"
           case "$1 $2" in
             "item get")
-              [ -f "$d/item.json" ] || { echo "[ERROR] item not found" >&2; exit 1; }
+              # op's own not-found sentence: the role treats only this as "absent".
+              [ -f "$d/item.json" ] || { printf '[ERROR] 2026/01/01 00:00:00 "%s" isn\047t an item in the "Example-Vault" vault. Specify the item with its UUID, name, or domain.\n' "$3" >&2; exit 1; }
               case "$*" in
                 *--fields*) echo '{"id":"password","label":"password","value":"SENTINEL-STORED-0a5f"}' ;;
                 *) cat "$d/item.json" ;;
@@ -320,4 +321,173 @@
           - (_edit.fields | map(attribute='label') | list) == (_create.fields | map(attribute='label') | list)
           - not _unexpected_argv.stat.exists
         fail_msg: "argv: {{ _argv }}"
+        quiet: true
+
+# A failed read is not an absent item. `ensure` creates an item it reads as absent, so a read that
+# failed for any other reason (here: a rate limit) must fail the run and create nothing, in a real
+# run and under --check; only op's own not-found answer may lead to a create, and an item that is
+# present is left alone. The stub answers `item get` from its state files (a rate-limit flag, the
+# stored item) with op's real messages, and records every call. Each case runs in a child playbook
+# so the scratch state is rebuilt here and molecule's idempotence pass measures the scenario.
+- name: Converge — a failed read is not "absent"; only a positive not-found creates
+  hosts: localhost
+  gather_facts: false
+  vars:
+    _stub_dir: "{{ lookup('env', 'MOLECULE_EPHEMERAL_DIRECTORY') | default(playbook_dir, true) }}/op-read-stub"
+  tasks:
+    - name: Start from an empty stub directory
+      ansible.builtin.file:
+        path: "{{ _stub_dir }}"
+        state: "{{ item }}"
+        mode: "0700"
+      loop: [absent, directory]
+      changed_when: false
+
+    - name: Install the stateful op stub
+      changed_when: false
+      ansible.builtin.copy:
+        dest: "{{ _stub_dir }}/op"
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          d="{{ _stub_dir }}"
+          printf '%s\n' "$*" >> "$d/calls.log"
+          case "$1 $2" in
+            "item get")
+              if [ -f "$d/ratelimit" ]; then
+                echo '[ERROR] 2026/01/01 00:00:00 Too many requests. Your client has been rate-limited. Try again in  seconds' >&2
+                exit 1
+              fi
+              if [ ! -f "$d/item.json" ]; then
+                printf '[ERROR] 2026/01/01 00:00:00 "%s" isn\047t an item in the "Example-Vault" vault. Specify the item with its UUID, name, or domain.\n' "$3" >&2
+                exit 1
+              fi
+              echo '{"id":"password","label":"password","value":"STUB-STORED"}' ;;
+            "item create") cat > "$d/item.json"; echo '{}' ;;
+            *) echo "$*" >> "$d/unexpected"; exit 99 ;;
+          esac
+
+    - name: Write the playbook each case runs (action from -e; prints the result for the assert)
+      changed_when: false
+      ansible.builtin.copy:
+        dest: "{{ _stub_dir }}/case.yml"
+        mode: "0600"
+        content: |
+          - hosts: localhost
+            gather_facts: false
+            vars:
+              secrets_manager_vault: Example-Vault
+              secrets_manager_allowed_vaults: [Example-Vault]
+              secrets_manager_title: service/test/read-guard
+              secrets_manager_purpose: read-guard test
+              secrets_manager_backup_dir: "{{ _stub_dir }}/backup"
+              secrets_manager_result_var: _case_result
+            tasks:
+              - ansible.builtin.include_role:
+                  name: secrets_manager
+              - ansible.builtin.debug:
+                  msg: "CASE-RESULT-IS-STORED={{ '{{' }} (_case_result | default('')) == 'STUB-STORED' {{ '}}' }}"
+
+    - name: Rate-limit every read
+      ansible.builtin.file:
+        path: "{{ _stub_dir }}/ratelimit"
+        state: touch
+        mode: "0600"
+      changed_when: false
+
+    - name: Run ensure, ensure under --check, and get against the rate-limited stub
+      ansible.builtin.command:
+        argv: >-
+          {{ [ansible_playbook_python | dirname ~ '/ansible-playbook']
+             + item.flags
+             + ['--connection=local', '--inventory=localhost,',
+                '-e', 'secrets_manager_action=' ~ item.action, _stub_dir ~ '/case.yml'] }}
+      environment:
+        PATH: "{{ _stub_dir }}:{{ lookup('env', 'PATH') }}"
+      loop:
+        - { action: ensure, flags: [] }
+        - { action: ensure, flags: [--check] }
+        - { action: get, flags: [] }
+      register: _limited
+      changed_when: false
+      failed_when: false
+
+    - name: Read what the rate-limited runs asked op for
+      ansible.builtin.slurp:
+        src: "{{ _stub_dir }}/calls.log"
+      register: _limited_calls
+
+    - name: Look for an item the rate-limited runs might have created
+      ansible.builtin.stat:
+        path: "{{ _stub_dir }}/item.json"
+      register: _limited_item
+
+    - name: Every rate-limited run failed on the read, naming the class, and nothing was created
+      vars:
+        _calls: "{{ _limited_calls.content | b64decode }}"
+        # ansible-core prints a task's failure on stderr, its recap on stdout: read both.
+        _out: >-
+          {{ _limited.results | map(attribute='stdout')
+             | zip(_limited.results | map(attribute='stderr')) | map('join', ' ') | list }}
+      ansible.builtin.assert:
+        that:
+          - _limited.results | map(attribute='rc') | select('equalto', 0) | list | length == 0
+          - _out | select('search', 'error class. rate_limited') | list | length == 3
+          - _out | select('search', 'would write') | list | length == 0
+          - "'item create' not in _calls"
+          - not _limited_item.stat.exists
+        fail_msg: >-
+          rate-limited read: rc={{ _limited.results | map(attribute='rc') | list }}
+          created={{ _limited_item.stat.exists }} calls={{ _calls }}
+          tails={{ _limited.results | map(attribute='stdout_lines') | map('last') | list }}
+        quiet: true
+
+    - name: Lift the rate limit, and clear the call record
+      ansible.builtin.file:
+        path: "{{ _stub_dir }}/{{ item }}"
+        state: absent
+      loop: [ratelimit, calls.log]
+      changed_when: false
+
+    - name: Run ensure under --check, ensure, then ensure again, against op's real not-found answer
+      ansible.builtin.command:
+        argv: >-
+          {{ [ansible_playbook_python | dirname ~ '/ansible-playbook']
+             + item
+             + ['--connection=local', '--inventory=localhost,',
+                '-e', 'secrets_manager_action=ensure', _stub_dir ~ '/case.yml'] }}
+      environment:
+        PATH: "{{ _stub_dir }}:{{ lookup('env', 'PATH') }}"
+      loop:
+        - [--check]
+        - []
+        - []
+      register: _absent
+      changed_when: false
+      failed_when: false
+
+    - name: Read what the not-found runs asked op for
+      ansible.builtin.slurp:
+        src: "{{ _stub_dir }}/calls.log"
+      register: _absent_calls
+
+    - name: Read the record of unexpected op calls
+      ansible.builtin.stat:
+        path: "{{ _stub_dir }}/unexpected"
+      register: _absent_unexpected
+
+    - name: Check predicted the create, the real run created once, and the present item was a no-op
+      vars:
+        _calls: "{{ (_absent_calls.content | b64decode).splitlines() }}"
+      ansible.builtin.assert:
+        that:
+          - _absent.results | map(attribute='rc') | list == [0, 0, 0]
+          - _absent.results[0].stdout is search('check mode. ensure of .service/test/read-guard. .exists=False. would write')
+          - _calls | select('search', '^item create') | list | length == 1
+          - _calls | select('search', '^item get') | list | length == 3
+          - _absent.results[2].stdout is search('CASE-RESULT-IS-STORED=True')
+          - not _absent_unexpected.stat.exists
+        fail_msg: >-
+          not-found/present: rc={{ _absent.results | map(attribute='rc') | list }} calls={{ _calls }}
+          tails={{ _absent.results | map(attribute='stdout_lines') | map('last') | list }}
         quiet: true
