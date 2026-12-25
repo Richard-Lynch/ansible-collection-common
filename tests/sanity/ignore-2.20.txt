@@ -1,2 +1,0 @@
-.githooks/pre-commit shebang # template-core's hook shim, not collection content
-.githooks/pre-push shebang # template-core's hook shim, not collection content
