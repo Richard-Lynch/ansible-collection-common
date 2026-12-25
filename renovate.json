@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Renovate reads this file, not renovate.json5, so it extends the template's policy from there; then THIS repository's automerge decisions, which come after it so it cannot widen them.",
   "extends": [
-    "github>Richard-Lynch/ansible-collection-common:renovate.json5"
+    "github>code-is-magic/ansible-collection-common:renovate.json5"
   ],
   "packageRules": [
     {

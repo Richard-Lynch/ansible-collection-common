@@ -8,6 +8,6 @@ description: Generic building blocks for Ansible estates
 galaxy_namespace: richard_lynch
 project_name: ansible-collection-common
 release_app_id: 6379546
-repo_owner: Richard-Lynch
+repo_owner: code-is-magic
 stacks:
 - ansible

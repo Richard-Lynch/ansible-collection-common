@@ -28,8 +28,8 @@ documentation: https://github.com/code-is-magic/ansible-collection-common/blob/m
 homepage: https://github.com/code-is-magic/ansible-collection-common
 issues: https://github.com/code-is-magic/ansible-collection-common/issues
 build_ignore:
-  # Local and secret files a checkout often holds, by common name. A name not listed is packed,
-  # so build from a fresh clone (README.md).
+  # Local and secret files a checkout often holds, by common name. A name not listed is packed
+  # by a plain `ansible-galaxy collection build`, so use `make ansible-build` (README.md).
   - .env*
   - "*/.env*"
   - "*.env"

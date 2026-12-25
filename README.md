@@ -103,8 +103,7 @@ behaviour and testing.
 ```sh
 make check                          # every check CI runs, in the devcontainer
 make ansible-sanity ansible-test    # ansible-test on its own
-# build from a fresh clone: a build in a checkout also packs untracked files
-dir="$(mktemp -d)" && git clone --quiet . "$dir" && make -C "$dir" ansible-build   # into $dir/ansible/dist
+make ansible-build                  # the tarball a release publishes: tracked files only, into ansible/dist
 ```
 
 Each role's `meta/argument_specs.py` is the source of its `argument_specs.yml`
