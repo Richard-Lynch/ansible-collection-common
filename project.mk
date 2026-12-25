@@ -20,7 +20,3 @@ endif
 # This collection keeps galaxy.yml, roles/ and plugins/ at the repo's root (its ansible-devkit
 # layout), so the ansible stack's targets (ansible/stack.mk) check and build the root.
 ANSIBLE_COLLECTION := .
-
-# Sanity and the unit tests run on these. meta/runtime.yml supports 2.19 too, which the
-# devcontainer's Python (3.14) cannot run.
-ANSIBLE_CORE_VERSIONS := 2.20 2.21

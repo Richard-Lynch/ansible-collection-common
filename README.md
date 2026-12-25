@@ -101,7 +101,8 @@ behaviour and testing.
 ## Development
 
 ```sh
-make ansible-sanity ansible-test   # ansible-test on each of project.mk's ANSIBLE_CORE_VERSIONS
+make check                          # every check CI runs, in the devcontainer
+make ansible-sanity ansible-test    # ansible-test on its own
 # build from a fresh clone: a build in a checkout also packs untracked files
 dir="$(mktemp -d)" && git clone --quiet . "$dir" && make -C "$dir" ansible-build   # into $dir/ansible/dist
 ```
