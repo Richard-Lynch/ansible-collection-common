@@ -2,7 +2,7 @@
 # Seeded by template-core: yours. Validated frontmatter (a flat YAML subset, one key per line).
 name: ansible-collection-common
 summary: "Generic building blocks for Ansible estates"
-owner: "@Richard-Lynch"
+owner: "@code-is-magic/maintainers"
 stacks: [ansible]
 entrypoints: [make]
 ---
