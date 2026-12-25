@@ -6,5 +6,4 @@
 # Identifiers from pydantic-core that typos reads as misspellings (friction #13).
 [default.extend-words]
 ser = "ser" # pydantic-core's `ser_json_*` settings, `SerializerFunctionWrapHandler`
-presnt = "presnt" # a deliberate misspelling a test feeds to a validator
 authenticat = "authenticat" # a stem in secrets_manager's regex, matching authenticate and authentication
