@@ -45,8 +45,8 @@ _typos.toml
 ansible/.gitignore
 ansible/PURPOSE.md
 ansible/collection.py
-ansible/layer.mk
 ansible/pyproject.toml
+ansible/stack.mk
 ansible/uv.lock
 compose.yaml
 configured_roles.txt
@@ -54,17 +54,13 @@ data/PURPOSE.md
 deps-baseline.json
 devkit.toml
 docs/PURPOSE.md
-docs/template/README.md
 docs/template/ansible.md
-docs/template/core.md
 docs/template/lifecycles.md
 export.manifest
 galaxy.yml
 logs/PURPOSE.md
 make/PURPOSE.md
 make/bridge.mk
-make/layer.mk
-make/prek_lint.py
 meta/PURPOSE.md
 meta/runtime.yml
 plugins/PURPOSE.md
@@ -83,7 +79,6 @@ plugins/module_utils/transport.py
 plugins/module_utils/version.py
 plugins/plugin_utils/reachable_host.py
 project.mk
-renovate.json
 renovate.json5
 requirements.yml
 roles/PURPOSE.md
@@ -232,6 +227,7 @@ tests/unit/plugins/module_utils/test_transport.py
 tests/unit/plugins/plugin_utils/test_reachable_host.py
 tests/unit/requirements.txt
 tests/unit/roles/test_op_argv_exposure.py
+tests/unit/roles/test_read_classification.py
 tools/PURPOSE.md
 tools/dev.py
 typos.base.toml
