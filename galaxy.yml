@@ -59,6 +59,7 @@ build_ignore:
   - zizmor.yml
   - collections.galaxy
   - configured_roles.txt
+  - deps-baseline.json
   - devkit.toml
   - dist
   - export.manifest
