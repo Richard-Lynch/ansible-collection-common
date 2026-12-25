@@ -24,18 +24,8 @@ tree_roots = []
 concat_roots = []
 config_dir_aliases = {}
 
-[ha_restart]
-supervisor_modules = []
-
 [molecule]
 selector = "ci/affected-scenarios.sh"
-
-[trap_hits]
-log_dir = "var/trap-hits"
-
-[boundary]
-engine_roots = ["roles", "plugins"]
-patterns = []
 
 [dependencies]
 # devkit check dependencies (DEP-02..05). No requirements file is pip-installed here; violations this
