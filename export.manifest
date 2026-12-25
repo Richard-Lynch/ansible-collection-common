@@ -79,6 +79,7 @@ plugins/module_utils/transport.py
 plugins/module_utils/version.py
 plugins/plugin_utils/reachable_host.py
 project.mk
+renovate.json
 renovate.json5
 requirements.yml
 roles/PURPOSE.md
