@@ -1,3 +1,2 @@
 .githooks/pre-commit shebang # template-core's hook shim, not collection content
 .githooks/pre-push shebang # template-core's hook shim, not collection content
-tools/dev.py pylint:disallowed-name # template-core's tooling, not collection content
