@@ -13,7 +13,7 @@
       "automerge": false
     },
     {
-      "description": "GitHub's own actions (actions/*): a PATCH release at least 5 days old may merge itself once ci / gate and disclose / gate pass. Third-party actions and digest-only updates are always reviewed.",
+      "description": "GitHub's own actions (actions/*): a PATCH release at least 5 days old may merge itself once the required checks pass. Third-party actions and digest-only updates are always reviewed.",
       "matchManagers": [
         "github-actions"
       ],

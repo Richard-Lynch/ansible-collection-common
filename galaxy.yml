@@ -28,10 +28,11 @@ documentation: https://github.com/Richard-Lynch/ansible-collection-common/blob/m
 homepage: https://github.com/Richard-Lynch/ansible-collection-common
 issues: https://github.com/Richard-Lynch/ansible-collection-common/issues
 build_ignore:
-  # local or secret files: never packed, whatever the checkout holds
+  # Local and secret files a checkout often holds, by common name. A name not listed is packed,
+  # so build from a fresh clone (README.md).
   - .env*
   - "*/.env*"
-  - .headless.env
+  - "*.env"
   - .credentials*
   - "*/.credentials*"
   - .secrets*
@@ -40,9 +41,18 @@ build_ignore:
   - .vault*
   - "*/.vault*"
   - .netrc
+  - "*/.netrc"
+  - .npmrc
+  - "*/.npmrc"
+  - .aws
+  - "*/.aws"
+  - "*credentials.json"
+  - "*kubeconfig"
+  - "*vault_pass*"
   - "*.pem"
   - "*.key"
   - "*.p12"
+  - "*.pfx"
   - id_rsa*
   - "*/id_rsa*"
   - id_ed25519*
@@ -57,6 +67,9 @@ build_ignore:
   - venv
   - .ansible
   - .cache
+  - .mypy_cache
+  - .ruff_cache
+  - roles.galaxy
   - .pytest_cache
   - "*/.pytest_cache"
   - node_modules
@@ -64,7 +77,8 @@ build_ignore:
   - .idea
   - "*.DS_Store"
   - "*.log"
-  - ansible
+  - "*.orig"
+  - "*.rej"
   # the repo's own tooling
   - .ansible-lint
   - .github

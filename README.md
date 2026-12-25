@@ -101,11 +101,9 @@ behaviour and testing.
 ## Development
 
 ```sh
-# from a checkout at ansible_collections/richard_lynch/common
-ansible-test sanity --docker
-ansible-test units --docker
+make ansible-sanity ansible-test   # ansible-test on each of project.mk's ANSIBLE_CORE_VERSIONS
 # build from a fresh clone: a build in a checkout also packs untracked files
-dir="$(mktemp -d)" && git clone --quiet . "$dir" && ansible-galaxy collection build "$dir"
+dir="$(mktemp -d)" && git clone --quiet . "$dir" && make -C "$dir" ansible-build   # into $dir/ansible/dist
 ```
 
 Each role's `meta/argument_specs.py` is the source of its `argument_specs.yml`
