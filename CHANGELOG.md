@@ -11,6 +11,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-12-26
+
 ### Added
 
 - **`OP_CREDENTIALS_CACHE_FILE` sets where `onepassword_cached` keeps its cache.** Until now only the
