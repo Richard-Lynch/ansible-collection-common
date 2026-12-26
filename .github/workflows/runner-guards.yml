@@ -41,7 +41,7 @@ jobs:
           mkdir -p "$DEVKIT_ROOT"
           cat > "$DEVKIT_ROOT/devkit.toml" <<'EOF'
           [workflow_fork_guard]
-          trusted_reusable_repos = ["Richard-Lynch/workflows-python", "Richard-Lynch/workflows-web"]
+          trusted_reusable_repos = ["code-is-magic/workflows-python", "code-is-magic/workflows-web"]
           [lab_triggers]
           privileged_labels = ["lab"]
           unprivileged_labels = ["isolated"]

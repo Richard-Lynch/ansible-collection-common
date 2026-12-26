@@ -28,8 +28,8 @@ documentation: https://github.com/code-is-magic/ansible-collection-common/blob/m
 homepage: https://github.com/code-is-magic/ansible-collection-common
 issues: https://github.com/code-is-magic/ansible-collection-common/issues
 build_ignore:
-  # Local and secret files a checkout often holds, by common name. A name not listed is packed,
-  # so build from a fresh clone (README.md).
+  # Local and secret files a checkout often holds, by common name. A name not listed is packed
+  # by a plain `ansible-galaxy collection build`, so use `make ansible-build` (README.md).
   - .env*
   - "*/.env*"
   - "*.env"
@@ -59,7 +59,10 @@ build_ignore:
   - "*/id_ed25519*"
   - id_ecdsa*
   - "*/id_ecdsa*"
+  - .claude
   - .mcp.json
+  - data
+  - logs
   - .venv
   - venv
   - .ansible
@@ -80,32 +83,8 @@ build_ignore:
   - .ansible-lint
   - .github
   - .gitignore
-  # template-core's files (the repo's tooling, not the collection's content)
+  # what template-core's lint asks of each top-level directory
   - "*/PURPOSE.md"
-  - .claude
-  - .copier-answers.yml
-  - .devcontainer
-  - .editorconfig
-  - .gitattributes
-  - .githooks
-  - .hadolint.yaml
-  - .pre-commit-config.yaml
-  - AGENTS.md
-  - CLAUDE.md
-  - Makefile
-  - REPO.md
-  - _typos.toml
-  - ansible
-  - compose.yaml
-  - data
-  - docs
-  - logs
-  - make
-  - project.mk
-  - renovate.json5
-  - tools
-  - typos.base.toml
-  - zizmor.yml
   - collections.galaxy
   - configured_roles.txt
   - deps-baseline.json
