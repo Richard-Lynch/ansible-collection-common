@@ -240,6 +240,6 @@ def test_plan_and_drift_are_subset_matches():
 def test_constructor_refuses_bad_input(make_module, fake_http):
     module = make_module(SPEC, {"url": fake_http.url, "token": GOOD_TOKEN, "name": "alpha"})
     with pytest.raises(ValueError):
-        DesiredState(module, None, "presnt", {})
+        DesiredState(module, None, "enabled", {})
     with pytest.raises(ValueError):
         DesiredState(module, None, "present", None)

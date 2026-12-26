@@ -105,7 +105,7 @@ class CommonError(Exception):
 
 class InvalidUrlError(CommonError, ValueError):
     """A URL this library will not send a request to: not http(s), no host, embedded
-    credentials, or unparseable. The message carries only the sanitised form."""
+    credentials, or unparsable. The message carries only the sanitised form."""
 
 
 class TransportError(CommonError):

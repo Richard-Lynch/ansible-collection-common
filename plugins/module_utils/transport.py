@@ -148,14 +148,14 @@ def _origin(url: str) -> tuple:
 
 def validate_url(url: str) -> None:
     """Refuse a URL this library will not send a request to: not http(s), no host, embedded
-    credentials (they travel in logs and errors; pass them as ``token``), or unparseable.
+    credentials (they travel in logs and errors; pass them as ``token``), or unparsable.
     Raises InvalidUrlError (a CommonError) whose message carries only the sanitised URL."""
     try:
         p = urllib.parse.urlsplit(str(url))
         scheme, host, _port = p.scheme.lower(), p.hostname, p.port
         has_userinfo = bool(p.username or p.password or "@" in p.netloc)
     except (ValueError, TypeError):
-        raise InvalidUrlError("unparseable URL refused: %s" % sanitize_url(url))
+        raise InvalidUrlError("unparsable URL refused: %s" % sanitize_url(url))
     if scheme not in ("http", "https") or not host:
         raise InvalidUrlError("only http(s) URLs with a host are allowed: %s" % sanitize_url(url))
     if has_userinfo:

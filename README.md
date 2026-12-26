@@ -104,7 +104,8 @@ behaviour and testing.
 # from a checkout at ansible_collections/richard_lynch/common
 ansible-test sanity --docker
 ansible-test units --docker
-ansible-galaxy collection build
+# build from a fresh clone: a build in a checkout also packs untracked files
+dir="$(mktemp -d)" && git clone --quiet . "$dir" && ansible-galaxy collection build "$dir"
 ```
 
 Each role's `meta/argument_specs.py` is the source of its `argument_specs.yml`

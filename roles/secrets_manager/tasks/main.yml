@@ -131,7 +131,7 @@
          else ('vault_not_found' if _sm_stderr is search("isn't a vault")
          else ('ambiguous_title' if _sm_stderr is search('More than one item')
          else ('field_missing' if _sm_stderr is search("isn't a field in")
-         else ('auth' if _sm_stderr is search('(?i)sign.?in|unauthori[sz]ed|authenticat|forbidden|service account')
+         else ('auth' if _sm_stderr is search('(?i)sign.?in|unauthori[sz]ed|authenticate|authenticating|authentication|authenticator|forbidden|service account')
          else ('network' if _sm_stderr is search('(?i)dial tcp|no such host|timed? ?out|connection (refused|reset)')
          else 'unknown'))))))) }}
   vars:
