@@ -11,6 +11,13 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`OP_CREDENTIALS_CACHE_FILE` sets where `onepassword_cached` keeps its cache.** Until now only the
+  `cache_file` argument could move the file, so a role that reads secrets through the lookup always
+  left them in plain text beside the project's `ansible.cfg`. An explicit argument still wins, and
+  without either the path is unchanged. The file is written mode 0600 wherever it lives, as before.
+
 ### Changed
 
 - **A refused URL's message says "unparsable URL refused".** `InvalidUrlError` from
