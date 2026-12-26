@@ -37,8 +37,15 @@ DOCUMENTATION = """
                   reads and writes two different caches.
                 - An ABSOLUTE path is used as given.
                 - The file is written mode 0600 and holds plaintext secrets; gitignore it.
+                - The environment variable sets it for every read of a run, including reads inside
+                  roles that do not pass C(cache_file). It is resolved the same way, so use an
+                  absolute path to keep the file out of the project. An explicit argument wins.
+                - An absolute path must be in an existing directory that only you can write to - a file
+                  already there is trusted, and a symbolic link is followed. C(~) is not expanded.
             default: .credentials_cache.json
             type: str
+            env:
+                - name: OP_CREDENTIALS_CACHE_FILE
         missing:
             description:
                 - How to behave when an item cannot be fetched from 1Password.
@@ -66,7 +73,7 @@ DOCUMENTATION = """
         - Drop-in replacement for C(community.general.onepassword) with identical parameters.
         - The cache file holds plaintext secrets and must never be committed.
         - Where the cache lives depends on how Ansible was started (see C(cache_file)). Run every
-          play from the project, with its C(ansible.cfg) in effect, or pass an absolute
+          play from the project, with its C(ansible.cfg) in effect, or set an absolute
           C(cache_file); otherwise a cache warmed from one directory is cold from another, and each
           cold read is a real C(op) call.
 """
@@ -115,9 +122,9 @@ class LookupModule(LookupBase):
         field = kwargs.get("field", "password")
         vault = kwargs.get("vault", None)
         section = kwargs.get("section", None)
-        cache_file_name = kwargs.get("cache_file", DEFAULT_CACHE_FILE)
         # Read via get_option, NOT kwargs.get: set_options() above has already parsed and
-        # normalised the documented options.
+        # normalised the documented options, and applied cache_file's environment variable.
+        cache_file_name = self.get_option("cache_file")
         missing = self.get_option("missing") or "fail"
         refresh = bool(self.get_option("refresh"))
 

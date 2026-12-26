@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 
 import pytest
 
@@ -74,8 +75,8 @@ def lookup(monkeypatch):
     monkeypatch.setattr(opc, "CACHE", {})
     module = opc.LookupModule()
     # Instantiated directly rather than through the plugin loader, so it has no option
-    # definitions; stand in the documented defaults for the two options run() reads.
-    defaults = {"missing": "fail", "refresh": False}
+    # definitions; stand in the documented defaults for the options run() reads.
+    defaults = {"cache_file": opc.DEFAULT_CACHE_FILE, "missing": "fail", "refresh": False}
     monkeypatch.setattr(module, "set_options", lambda **_k: None)
     monkeypatch.setattr(module, "get_option", defaults.get)
     return module
@@ -105,3 +106,80 @@ def test_run_prefers_the_config_directory_over_the_cwd(tmp_path, monkeypatch, lo
     monkeypatch.chdir(elsewhere)
     variables = {"ansible_config_file": str(project / "ansible.cfg")}
     assert lookup.run([TERM], variables=variables, vault=VAULT, field=FIELD) == ["from-project"]
+
+
+ENV_VAR = "OP_CREDENTIALS_CACHE_FILE"
+
+
+@pytest.fixture
+def loaded(tmp_path, monkeypatch):
+    """The lookup with Ansible's real option handling, fed from the plugin's own documentation.
+
+    Registered by hand instead of through the plugin loader, which finds a collection only under
+    ``ansible-test`` and not under plain ``pytest``. The upstream 1Password lookup is replaced with
+    one that returns a fixed value.
+    """
+    import yaml
+    from ansible import constants
+    from ansible.plugins.loader import lookup_loader
+
+    monkeypatch.setattr(opc, "CACHE", {})
+    monkeypatch.delenv(ENV_VAR, raising=False)
+    name = "richard_lynch.common.onepassword_cached"
+    options = yaml.safe_load(opc.DOCUMENTATION)["options"]
+    constants.config.initialize_plugin_configuration_definitions("lookup", name, options)
+    module = opc.LookupModule()
+    module._load_name = name
+
+    class Upstream:
+        def run(self, _terms, **_kwargs):
+            return ["fetched"]
+
+    monkeypatch.setattr(lookup_loader, "get", lambda *_a, **_k: Upstream())
+    project = tmp_path / "project"
+    project.mkdir()
+    variables = {"ansible_config_file": str(project / "ansible.cfg")}
+
+    def read(**kwargs):
+        return module.run([TERM], variables=variables, vault=VAULT, field=FIELD, **kwargs)
+
+    return read
+
+
+def written(root):
+    """Every cache file under ``root``, after checking that each holds the fetched value."""
+    files = sorted(p for p in root.rglob("*") if p.is_file())
+    assert all(json.loads(p.read_text()) == {KEY: "fetched"} for p in files)
+    return files
+
+
+def test_without_argument_or_environment_the_default_path_is_used(tmp_path, loaded):
+    assert loaded() == ["fetched"]
+    assert written(tmp_path) == [tmp_path / "project" / opc.DEFAULT_CACHE_FILE]
+
+
+def test_the_environment_variable_moves_the_cache(tmp_path, monkeypatch, loaded):
+    monkeypatch.setenv(ENV_VAR, str(tmp_path / "from-env.json"))
+    assert loaded() == ["fetched"]
+    assert written(tmp_path) == [tmp_path / "from-env.json"]
+
+
+def test_an_explicit_argument_wins_over_the_environment(tmp_path, monkeypatch, loaded):
+    monkeypatch.setenv(ENV_VAR, str(tmp_path / "from-env.json"))
+    assert loaded(cache_file=str(tmp_path / "from-argument.json")) == ["fetched"]
+    assert written(tmp_path) == [tmp_path / "from-argument.json"]
+
+
+@pytest.mark.parametrize("already_there", [False, True])
+def test_the_cache_is_only_readable_by_its_owner(tmp_path, monkeypatch, loaded, already_there):
+    path = tmp_path / "from-env.json"
+    if already_there:
+        path.write_text("{}")
+        path.chmod(0o644)
+    monkeypatch.setenv(ENV_VAR, str(path))
+    old = os.umask(0)
+    try:
+        loaded()
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
